@@ -1,4 +1,5 @@
 ---
+import AdSenseVerification from '../components/AdSenseVerification.astro';
 import '../styles/global.css';
 import TopicPage from '../components/TopicPage.astro';
 import { getTopic, topicSlugs, TOPIC_GROUPS } from '../data/topics';
@@ -59,6 +60,7 @@ const faqLd = {
 <!doctype html>
 <html lang="en" dir="ltr">
 <head>
+  <AdSenseVerification />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{topic.metaTitle}</title>

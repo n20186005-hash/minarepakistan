@@ -1,4 +1,5 @@
 ---
+import AdSenseVerification from '../components/AdSenseVerification.astro';
 import '../styles/global.css';
 
 Astro.response.status = 404;
@@ -7,6 +8,7 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex');
 <!doctype html>
 <html lang="en" dir="ltr">
 <head>
+  <AdSenseVerification />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />

@@ -1,202 +1,14 @@
 ---
+import AdSenseVerification from '../components/AdSenseVerification.astro';
 import '../styles/global.css';
 import { d, DOMAIN, OG_IMAGE } from '../data/site';
 import { topicsByGroup, TOPIC_GROUPS, type TopicGroup } from '../data/topics';
 
 const guideGroups = Object.keys(TOPIC_GROUPS) as TopicGroup[];
 
-const LAT = 31.5925;
-const LNG = 74.3146;
-
 const siteUrl = Astro.site ?? new URL(`https://${DOMAIN}`);
 const canonical = new URL(Astro.url.pathname, siteUrl).toString();
 const ogImage = OG_IMAGE;
-
-/* ----------------------------- Weather (server-side fetch + cache) ----------------------------- */
-type WxDay = { dow: string; tmax: number; tmin: number; pop: number; icon: string; label: string };
-type WxAdvice = { dress: string[]; act: string[]; items: string[]; risks: string[] };
-type WxData = {
-  current: {
-    temperature_2m: number; apparent_temperature: number; relative_humidity_2m: number;
-    wind_speed_10m: number; wind_direction_10m: number; weather_code: number; precipitation: number;
-    windLevel: number; windText: string; uv: number;
-  };
-  sunrise: string;
-  sunset: string;
-  daily: WxDay[];
-  advice: WxAdvice;
-};
-
-function wmo(code: number) {
-  if (code === 0) return 'clear';
-  if (code <= 2) return 'partly';
-  if (code === 3) return 'cloud';
-  if (code === 45 || code === 48) return 'fog';
-  if (code >= 51 && code <= 57) return 'rain';
-  if (code >= 61 && code <= 67) return 'rain';
-  if (code >= 71 && code <= 77) return 'snow';
-  if (code >= 80 && code <= 82) return 'rain';
-  if (code >= 85 && code <= 86) return 'snow';
-  if (code >= 95) return 'storm';
-  return 'cloud';
-}
-function wmoLabel(code: number) {
-  if (code === 0) return 'Clear';
-  if (code === 1) return 'Mainly clear';
-  if (code === 2) return 'Partly cloudy';
-  if (code === 3) return 'Overcast';
-  if (code === 45 || code === 48) return 'Fog';
-  if (code >= 51 && code <= 57) return 'Drizzle';
-  if (code >= 61 && code <= 67) return 'Rain';
-  if (code >= 71 && code <= 77) return 'Snow';
-  if (code >= 80 && code <= 82) return 'Showers';
-  if (code >= 85 && code <= 86) return 'Snow showers';
-  if (code >= 95) return code >= 96 ? 'Thunderstorm with hail' : 'Thunderstorm';
-  return 'Cloudy';
-}
-function fmtTime(iso: string) {
-  const t = (iso.split('T')[1] || '00:00');
-  const [h, m] = t.split(':').map(Number);
-  const ap = h >= 12 ? 'PM' : 'AM';
-  const h12 = ((h + 11) % 12) + 1;
-  return `${h12}:${String(m).padStart(2, '0')} ${ap}`;
-}
-function dow(iso: string) {
-  const [y, mo, da] = iso.split('T')[0].split('-').map(Number);
-  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, mo - 1, da)).getUTCDay()];
-}
-function windBeaufort(kmh: number): number {
-  const t = [1, 5, 11, 19, 28, 38, 49, 61, 74, 88, 102, 117];
-  let lvl = 0;
-  for (let i = 0; i < t.length; i++) if (kmh > t[i]) lvl = i + 1;
-  return lvl;
-}
-function compass(deg: number): string {
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  return dirs[Math.round(deg / 45) % 8];
-}
-function buildAdvice(o: {
-  curCode: number; tmax: number; tmin: number; pop: number; windLevel: number; uv: number; humidity: number;
-}): WxAdvice {
-  const dress: string[] = [];
-  const act: string[] = [];
-  const items: string[] = [];
-  const risks: string[] = [];
-
-  const isThunder = o.curCode >= 95;
-  const isHeavy = [65, 66, 67, 82, 95, 99].includes(o.curCode);
-  const isRain = (o.curCode >= 51 && o.curCode <= 67) || (o.curCode >= 80 && o.curCode <= 82);
-  const isLight = (o.curCode >= 51 && o.curCode <= 61) || o.curCode === 80;
-  const isSunny = o.curCode <= 1;
-  const isCloudy = o.curCode === 2 || o.curCode === 3;
-  const isFog = o.curCode === 45 || o.curCode === 48;
-  const diff = o.tmax - o.tmin;
-
-  if (o.tmax >= 32) dress.push('It is hot — avoid the midday sun and wear light, breathable clothing');
-  if (o.tmax <= 10) dress.push('Cold — bring a warm coat');
-  else if (diff > 8) dress.push('Big day-to-night temperature swing — bring a layer you can add or remove');
-  if (o.uv >= 5) dress.push('Strong UV — use sunscreen, sunglasses and a hat');
-  if (isHeavy) dress.push('Wet and windy — wear a waterproof jacket');
-  else if (isRain || o.pop >= 60) dress.push('Carry rain gear or a waterproof jacket');
-  if (o.windLevel >= 7) dress.push('Strong wind — secure your hat and avoid loose clothing');
-  if (isFog) dress.push('Low visibility — take care and keep warm');
-
-  if (isThunder) risks.push('Thunderstorm — avoid lightning: do not shelter under trees, stay away from high ground and open water');
-  if (isHeavy) {
-    risks.push('Heavy rain — avoid low-lying areas; some outdoor facilities may close');
-    act.push('Limit time outdoors; favour covered walkways and indoor exhibits');
-  }
-  if (o.pop >= 60) act.push('High chance of rain — plan indoor activities and keep rain gear handy');
-  if (isLight && !isHeavy) act.push('Light rain — paths may be slippery, watch your step');
-  if (o.tmax >= 32 && !isHeavy) act.push('Keep outdoor time short and avoid the midday heat');
-  if (isSunny) act.push('Clear and pleasant — great for outdoor visits; early morning and sunset are best for photos');
-  if (isCloudy) act.push('Soft light — ideal for photos and longer outdoor strolls');
-  if (isFog) act.push('Poor visibility — skip long-distance views and slow your pace');
-  if (o.windLevel >= 7) {
-    risks.push('High wind — stay clear of hoardings, high ground and open areas');
-    act.push('Elevated and waterside facilities may close — plan accordingly');
-  } else if (o.windLevel >= 5) act.push('Breezy — elevated or waterside facilities may pause; check ahead');
-
-  if (isHeavy) items.push('Raincoat (avoid long umbrellas in strong wind)');
-  else if (isRain || o.pop >= 60) items.push('Umbrella / raincoat');
-  if (o.tmax >= 32 || o.uv >= 5) items.push('Sunscreen');
-  if (o.uv >= 5) items.push('Sunglasses, sun hat');
-  if (o.tmax >= 32) items.push('Plenty of water, heat-relief items');
-  if (diff > 8 || o.tmax <= 15 || isHeavy) items.push('A jacket / light layer');
-  if (isFog) items.push('A mask');
-  if (o.humidity >= 75 && o.tmax >= 28) items.push('A sweat towel');
-
-  return { dress, act, items, risks };
-}
-
-let weatherCache: { ts: number; data: WxData } | null = null;
-const WX_TTL = 30 * 60 * 1000;
-
-async function getWeather(): Promise<WxData> {
-  const now = Date.now();
-  if (weatherCache && now - weatherCache.ts < WX_TTL) return weatherCache.data;
-  const url =
-    `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LNG}` +
-    `&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,precipitation` +
-    `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset` +
-    `&timezone=auto&forecast_days=7`;
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error('wx ' + res.status);
-  const j: any = await res.json();
-  const c = j.current;
-  const curCode = c.weather_code as number;
-  const windLevel = windBeaufort(c.wind_speed_10m as number);
-  const windText = `${compass(c.wind_direction_10m as number)} ${windLevel}`;
-  const uv = (j.daily.uv_index_max[0] as number) ?? 0;
-  const daily: WxDay[] = (j.daily.time as string[]).map((t: string, i: number) => {
-    const code = j.daily.weather_code[i] as number;
-    return {
-      dow: dow(t),
-      tmax: j.daily.temperature_2m_max[i] as number,
-      tmin: j.daily.temperature_2m_min[i] as number,
-      pop: j.daily.precipitation_probability_max[i] as number,
-      icon: wmo(code),
-      label: wmoLabel(code)
-    };
-  });
-  const d0 = daily[0];
-  const advice = buildAdvice({
-    curCode,
-    tmax: d0.tmax,
-    tmin: d0.tmin,
-    pop: d0.pop,
-    windLevel,
-    uv,
-    humidity: c.relative_humidity_2m as number
-  });
-  const data: WxData = {
-    current: {
-      temperature_2m: c.temperature_2m,
-      apparent_temperature: c.apparent_temperature,
-      relative_humidity_2m: c.relative_humidity_2m,
-      wind_speed_10m: c.wind_speed_10m,
-      wind_direction_10m: c.wind_direction_10m,
-      weather_code: curCode,
-      precipitation: c.precipitation ?? 0,
-      windLevel,
-      windText,
-      uv
-    },
-    sunrise: j.daily.sunrise[0],
-    sunset: j.daily.sunset[0],
-    daily,
-    advice
-  };
-  weatherCache = { ts: now, data };
-  return data;
-}
-
-let weather: WxData | null = null;
-try {
-  weather = await getWeather();
-} catch {
-  weather = null;
-}
 
 /* ----------------------------- Structured data ----------------------------- */
 const attractionLd = {
@@ -249,6 +61,7 @@ const faqLd = {
 <!doctype html>
 <html lang="en" dir="ltr">
 <head>
+  <AdSenseVerification />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{d.fullName} {d.city} — Visitor Guide: History, Timings, Entry Fee &amp; How to Reach</title>
@@ -278,29 +91,6 @@ const faqLd = {
   </script>
 </head>
 <body>
-<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
-  <symbol id="w-clear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-    <circle cx="12" cy="12" r="4"/><g><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.5" y1="4.5" x2="6.5" y2="6.5"/><line x1="17.5" y1="17.5" x2="19.5" y2="19.5"/><line x1="4.5" y1="19.5" x2="6.5" y2="17.5"/><line x1="17.5" y1="6.5" x2="19.5" y2="4.5"/></g>
-  </symbol>
-  <symbol id="w-partly" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="8" cy="8" r="3"/><line x1="8" y1="2" x2="8" y2="4"/><line x1="2" y1="8" x2="4" y2="8"/><line x1="3.8" y1="3.8" x2="5.2" y2="5.2"/><line x1="3.8" y1="12.2" x2="5.2" y2="10.8"/><path d="M7 19a3.5 3.5 0 0 1 .5-7 4.5 4.5 0 0 1 8.5-1A3 3 0 0 1 17 19Z"/>
-  </symbol>
-  <symbol id="w-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-    <path d="M7 19a4 4 0 0 1 .5-8 4.5 4.5 0 0 1 8.6-1A3.5 3.5 0 0 1 17 19Z"/>
-  </symbol>
-  <symbol id="w-fog" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7 15a4 4 0 0 1 .5-8 4.5 4.5 0 0 1 8.6-1A3.5 3.5 0 0 1 17 15"/><line x1="4" y1="18" x2="20" y2="18"/><line x1="6" y1="21" x2="18" y2="21"/>
-  </symbol>
-  <symbol id="w-rain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7 15a4 4 0 0 1 .5-8 4.5 4.5 0 0 1 8.6-1A3.5 3.5 0 0 1 17 15"/><line x1="9" y1="18" x2="8" y2="21"/><line x1="13" y1="18" x2="12" y2="21"/><line x1="17" y1="18" x2="16" y2="21"/>
-  </symbol>
-  <symbol id="w-snow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7 14a4 4 0 0 1 .5-8 4.5 4.5 0 0 1 8.6-1A3.5 3.5 0 0 1 17 14"/><line x1="12" y1="16" x2="12" y2="21"/><line x1="9.5" y1="18" x2="14.5" y2="19"/><line x1="14.5" y1="18" x2="9.5" y2="19"/>
-  </symbol>
-  <symbol id="w-storm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7 14a4 4 0 0 1 .5-8 4.5 4.5 0 0 1 8.6-1A3.5 3.5 0 0 1 17 14"/><path d="M12 15l-2 4h3l-2 4"/>
-  </symbol>
-</svg>
 <div class="ornament"></div>
 <header class="hero">
   <nav class="nav">
@@ -332,79 +122,13 @@ const faqLd = {
   </div>
 </section>
 
-{weather && (
-  <section class="section" id="weather" style="background:#eef3f4">
-    <div class="shell">
-      <div class="kicker" style="color:#2f6f7a">Live conditions in {d.city}</div>
-      <h2 class="section-title">Weather at {d.shortName}</h2>
-
-      <div class="wx-basic card">
-        <svg class="wico lg" aria-hidden="true"><use href={`#w-${wmo(weather.current.weather_code)}`} /></svg>
-        <div class="wx-now">
-          <div class="wx-temp">{Math.round(weather.current.temperature_2m)}&deg;<span>C</span></div>
-          <div class="wx-label">{wmoLabel(weather.current.weather_code)}</div>
-        </div>
-        <ul class="wx-stats">
-          <li><span>Feels like</span><strong>{Math.round(weather.current.apparent_temperature)}&deg;</strong></li>
-          <li><span>Rain chance</span><strong>{weather.daily[0].pop}%</strong></li>
-          <li><span>Wind</span><strong>{weather.current.windText} ({Math.round(weather.current.wind_speed_10m)} km/h)</strong></li>
-          <li><span>Humidity</span><strong>{weather.current.relative_humidity_2m}%</strong></li>
-          <li><span>UV index</span><strong>{Math.round(weather.current.uv)}</strong></li>
-          <li><span>Sun</span><strong>{fmtTime(weather.sunrise)} – {fmtTime(weather.sunset)}</strong></li>
-        </ul>
-      </div>
-
-      {weather.advice.risks.length > 0 && (
-        <div class="wx-risk">
-          <b>Weather advisory:</b> {weather.advice.risks.join(' ')}
-        </div>
-      )}
-
-      <div class="wx-advice">
-        {weather.advice.dress.length > 0 && (
-          <div class="wx-block">
-            <h3>What to wear</h3>
-            <ul>{weather.advice.dress.map((t) => <li>{t}</li>)}</ul>
-          </div>
-        )}
-        {weather.advice.act.length > 0 && (
-          <div class="wx-block">
-            <h3>How to plan your visit</h3>
-            <ul>{weather.advice.act.map((t) => <li>{t}</li>)}</ul>
-          </div>
-        )}
-        {weather.advice.items.length > 0 && (
-          <div class="wx-block">
-            <h3>What to bring</h3>
-            <div class="wx-items">{weather.advice.items.map((t) => <span class="pill">{t}</span>)}</div>
-          </div>
-        )}
-      </div>
-
-      <div class="wx-forecast">
-        {weather.daily.map((day) => (
-          <div class="card wx-day">
-            <div class="wx-dow">{day.dow}</div>
-            <svg class="wico" aria-hidden="true"><use href={`#w-${day.icon}`} /></svg>
-            <div class="wx-range"><b>{Math.round(day.tmax)}&deg;</b> / {Math.round(day.tmin)}&deg;</div>
-            <div class="wx-pop">{day.pop}% rain</div>
-          </div>
-        ))}
-      </div>
-
-      <p class="credits">Conditions update automatically for the monument&rsquo;s location, with a 7-day outlook. Verify shortly before travel in case of sudden changes.</p>
-    </div>
-  </section>
-)}
-
-{!weather && (
-  <section class="section" id="weather" style="background:#eef3f4">
-    <div class="shell">
-      <h2 class="section-title">Weather at {d.shortName}</h2>
-      <p>Live conditions are momentarily unavailable — please check a weather service before you travel, and revisit shortly.</p>
-    </div>
-  </section>
-)}
+<section class="section" id="weather" style="background:#eef3f4">
+  <div class="shell">
+    <h2 class="section-title">Lahore weather forecast</h2>
+    <p>Check the Pakistan Meteorological Department’s Lahore forecast and warnings before visiting. Confirm park access separately.</p>
+    <p><a class="button" href="https://ffd.pmd.gov.pk/weather/lahore">Official Lahore forecast</a></p>
+  </div>
+</section>
 
 <section class="section shell" id="about">
   <div class="split">

@@ -1,6 +1,6 @@
 # minarepakistan.com
 
-Independent, non-commercial English visitor guide for **Minar-e-Pakistan** in Lahore, Pakistan.
+Independent English visitor guide for **Minar-e-Pakistan** in Lahore, Pakistan.
 This is an unofficial third-party information site — not affiliated with the Government of Punjab,
 the Parks & Horticulture Authority, or any official body.
 
@@ -24,7 +24,7 @@ the Parks & Horticulture Authority, or any official body.
 - `src/pages/privacy.astro` / `terms.astro` / `cookies.astro` — legal pages, `noindex`,
   wrapped in `src/components/LegalLayout.astro`
 - `src/pages/404.astro` — custom 404 page (`noindex`)
-- `src/lib/weather.ts` — server-side Open-Meteo weather model (an estimate, not live on-site observation)
+- The weather section links to the official Pakistan Meteorological Department forecast for Lahore. The guide does not fetch forecast data automatically.
 
 ## Images
 
